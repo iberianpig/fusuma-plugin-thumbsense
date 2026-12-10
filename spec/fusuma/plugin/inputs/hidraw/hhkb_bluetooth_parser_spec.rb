@@ -10,7 +10,7 @@ RSpec.describe Fusuma::Plugin::Inputs::Hidraw::HhkbBluetoothParser do
   let(:parser) { described_class.new(hidraw_device) }
   let(:hidraw_device) { double("Hidraw::Device", hidraw_path: Tempfile.new("hidraw_device")) }
   let(:report_content) { "" }
-  let(:valid_mouse_report) { "\x01\x00\x00\x00\x00\x00\x01\x00\x00" } # Mock mouse report
+  let(:valid_mouse_report) { "\x01\x00\x01\x00\x00\x00\x01\x00\x00" } # Mock mouse report
   let(:valid_keyboard_report) { "\x7F\x00\x00\x00\x04\x00\x00\x00\x00" } # Mock keyboard report
   let(:unknown_report) { "\xFF" } # Unknown report ID
 

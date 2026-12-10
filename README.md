@@ -126,7 +126,49 @@ plugin:
   inputs:
     pointing_stick_input:
       device_name_pattern: HHKB-Studio
+      touch_start_reports: 3
+      touch_start_window_ms: 100
 ```
+
+Movement on either axis starts a touch immediately. With zero movement, a
+touch starts after three mouse reports arrive within 100 milliseconds.
+This avoids remapping keys on isolated reports while a finger rests on the
+stick. Bluetooth keyboard reports do not count toward the report threshold.
+Both settings accept positive integers. Set `touch_start_reports: 1` to
+start a touch on every mouse report.
+
+### Capture pointing stick reports
+
+On Linux, run this from a checkout of this repository after setting up the
+udev rules above. The script works without running Fusuma.
+
+```sh
+ruby bin/capture-hhkb-stick > hhkb-stick.log
+```
+
+Keep your finger off the stick until the drift occurs, then press Enter. Rest
+your finger on the stick without moving it for several seconds, then press
+Enter. Finally, move the stick in several directions for several seconds and
+press Enter to finish. An external keyboard can mark the phases without
+generating extra HHKB reports.
+
+The script captures every readable HHKB Studio hidraw node. Each line shows
+when userspace read the report, the elapsed milliseconds since the previous
+report on that node, and the Bluetooth report ID when present. Mouse lines
+also show signed movement, wheel and pan values, button bits, and raw bytes.
+Other reports appear as metadata without their payload. For USB, choose the
+node whose mouse values change as you move the stick.
+
+To see the parser's touch state alongside its own report reads, start Fusuma
+with verbose logging and extract the report lines:
+
+```sh
+fusuma -v 2>&1 | tee fusuma.log
+grep 'hhkb-report' fusuma.log
+```
+
+Use the standalone capture to compare timing between phases. It reads
+individual hidraw reports directly, including reports the parser may skip.
 
 ## TODO LIST
 

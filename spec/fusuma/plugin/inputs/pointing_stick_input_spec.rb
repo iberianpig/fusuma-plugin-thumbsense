@@ -12,7 +12,7 @@ module Fusuma
       # Simple dummy parser class
       class Hidraw::DummyParser
         # rubocop:disable Style/RedundantInitialize
-        def initialize(_device)
+        def initialize(_device, touch_start_reports:, touch_start_window_ms:)
         end
         # rubocop:enable Style/RedundantInitialize
 
@@ -28,13 +28,17 @@ module Fusuma
 
         subject(:input) do
           allow_any_instance_of(described_class)
+            .to receive(:config_params).and_call_original
+          allow_any_instance_of(described_class)
             .to receive(:config_params).with(:device_name_pattern).and_return(pattern)
           described_class.new
         end
 
         describe "#config_param_types" do
           it "defines device_name_pattern as String" do
-            expect(subject.config_param_types).to eq(device_name_pattern: String)
+            expect(subject.config_param_types).to eq(
+              device_name_pattern: String, touch_start_reports: Integer, touch_start_window_ms: Integer
+            )
           end
         end
 
@@ -156,7 +160,7 @@ module Fusuma
 
               error_parser = Class.new do
                 # rubocop:disable Style/RedundantInitialize
-                def initialize(_device)
+                def initialize(_device, touch_start_reports:, touch_start_window_ms:)
                 end
                 # rubocop:enable Style/RedundantInitialize
 
