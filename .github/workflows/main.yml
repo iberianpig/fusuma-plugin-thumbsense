@@ -7,6 +7,10 @@ on:
 
   pull_request:
 
+env:
+  # Newer GCC versions treat ruinput 0.1.1's incompatible pointer types as errors.
+  BUNDLE_BUILD__RUINPUT: "--with-cflags='-O2 -Wno-error=incompatible-pointer-types'"
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,7 +24,7 @@ jobs:
           - '3.2'
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
     - name: Set up Ruby
       uses: ruby/setup-ruby@v1
       with:
