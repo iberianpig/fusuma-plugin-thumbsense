@@ -1,0 +1,56 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require_relative "../lib/fusuma/plugin/inputs/hidraw/hhkb_report_trace"
+
+abort "Usage: ruby bin/capture-hhkb-stick > hhkb-stick.log" unless ARGV.empty? && $stdin.tty?
+
+$stdout.sync = true
+
+devices = {}
+Dir.glob("/sys/class/hidraw/hidraw*/device/uevent").each do |uevent|
+  # HID_ID contains the bus, vendor, and product IDs in hex.
+  match = File.read(uevent).match(/^HID_ID=000([35]):000004FE:00000016$/i)
+  next unless match
+
+  path = "/dev/#{File.basename(File.dirname(uevent, 2))}"
+  device = File.open(path, "rb")
+  devices[device] = Fusuma::Plugin::Inputs::Hidraw::HhkbReportTrace.new(path, bluetooth: match[1] == "5")
+rescue Errno::EACCES, Errno::ENOENT => e
+  warn e.message
+end
+abort "No readable HHKB Studio hidraw nodes. Check the connection and udev rules." if devices.empty?
+
+phases = [
+  ["untouched", "Keep your finger off the stick. Wait for drift, then press Enter."],
+  ["resting", "Rest your finger on the stick without moving it. After several seconds, press Enter."],
+  ["moving", "Move the stick in several directions. After several seconds, press Enter to finish."]
+]
+
+begin
+  phases.each do |name, instructions|
+    puts "phase=#{name} timestamp=#{Time.now.utc.iso8601(6)}"
+    warn instructions
+
+    loop do
+      ready, = IO.select([$stdin, *devices.keys])
+      if ready.include?($stdin)
+        exit if $stdin.gets.nil?
+        break
+      end
+
+      ready.each do |device|
+        report = device.read_nonblock(4096, exception: false)
+        next if report == :wait_readable
+        abort "HHKB Studio disconnected. Reconnect and start a new capture." if report.nil?
+
+        puts devices.fetch(device).describe(report)
+      end
+    end
+  end
+  puts "phase=finished timestamp=#{Time.now.utc.iso8601(6)}"
+rescue Interrupt
+  warn "Capture stopped."
+rescue Errno::EIO, Errno::ENODEV => e
+  abort "Capture stopped: #{e.message}"
+end

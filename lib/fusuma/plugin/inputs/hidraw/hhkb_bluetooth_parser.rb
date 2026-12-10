@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require "fusuma/multi_logger"
+require_relative "hhkb_report_trace"
+require_relative "hhkb_touch_start"
+
 module Fusuma
   module Plugin
     module Inputs
@@ -12,14 +16,18 @@ module Fusuma
           MAX_REPORT_SIZE = 9  # Maximum report size in bytes
 
           # @param hidraw_device [Hidraw::Device] the HID raw device
-          def initialize(hidraw_device)
+          def initialize(hidraw_device, touch_start_reports: HhkbTouchStart::DEFAULT_REPORTS,
+            touch_start_window_ms: HhkbTouchStart::DEFAULT_WINDOW_MS)
             @hidraw_device = hidraw_device
+            @touch_start = HhkbTouchStart.new(reports: touch_start_reports, window_ms: touch_start_window_ms)
           end
 
           # Parse HID raw device events.
           def parse
             File.open(@hidraw_device.hidraw_path, "rb") do |device|
               timeout = nil
+              @touch_start.reset
+              trace = HhkbReportTrace.new(@hidraw_device.hidraw_path, bluetooth: true)
 
               # Continuously read reports from the device.
               while (report = read_with_timeout(device, timeout))
@@ -33,7 +41,12 @@ module Fusuma
                     when :begin, :update
                       :update
                     else
-                      :begin
+                      if @touch_start.ready?(report, 2)
+                        @touch_start.reset
+                        :begin
+                      else
+                        mouse_state
+                      end
                     end
                   when :keyboard
                     # Continue mouse_state when keyboard operation
@@ -50,6 +63,10 @@ module Fusuma
                   timeout = nil
                 end
 
+                if !report.empty? && MultiLogger.instance.debug_mode?
+                  MultiLogger.debug("#{trace.describe(report)} state=#{mouse_state || "-"}")
+                end
+
                 yield mouse_state
               end
             end
@@ -61,7 +78,9 @@ module Fusuma
           # @return [String] the HID report as bytes or an empty string on timeout
           def read_with_timeout(device, timeout)
             # puts "Timeout: #{timeout}"  # Log timeout for debugging
-            Timeout.timeout(timeout) { device.read(MAX_REPORT_SIZE) }
+            Timeout.timeout(timeout) { device.readpartial(MAX_REPORT_SIZE) }
+          rescue EOFError
+            nil
           rescue Timeout::Error
             ""
           end

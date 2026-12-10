@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require "fusuma/multi_logger"
+require_relative "hhkb_report_trace"
+require_relative "hhkb_touch_start"
+
 module Fusuma
   module Plugin
     module Inputs
@@ -12,14 +16,18 @@ module Fusuma
           MAX_REPORT_SIZE = 5  # Maximum report size in bytes
 
           # @param hidraw_device [Hidraw::Device] the HID raw device
-          def initialize(hidraw_device)
+          def initialize(hidraw_device, touch_start_reports: HhkbTouchStart::DEFAULT_REPORTS,
+            touch_start_window_ms: HhkbTouchStart::DEFAULT_WINDOW_MS)
             @hidraw_device = hidraw_device
+            @touch_start = HhkbTouchStart.new(reports: touch_start_reports, window_ms: touch_start_window_ms)
           end
 
           # Parse HID raw device events.
           def parse
             File.open(@hidraw_device.hidraw_path, "rb") do |device|
               timeout = nil
+              @touch_start.reset
+              trace = HhkbReportTrace.new(@hidraw_device.hidraw_path, bluetooth: false)
 
               # Continuously read reports from the device.
               while (report = read_with_timeout(device, timeout))
@@ -27,12 +35,16 @@ module Fusuma
                   # Handle timeout case
                   :end
                 else
-                  # instance.parse_hid_report(report_bytes)
                   case mouse_state
                   when :begin, :update
                     :update
                   else
-                    :begin
+                    if @touch_start.ready?(report, 1)
+                      @touch_start.reset
+                      :begin
+                    else
+                      mouse_state
+                    end
                   end
                 end
 
@@ -41,6 +53,10 @@ module Fusuma
                   timeout = update_timeout(timeout)
                 when :end
                   timeout = nil
+                end
+
+                if !report.empty? && MultiLogger.instance.debug_mode?
+                  MultiLogger.debug("#{trace.describe(report)} state=#{mouse_state || "-"}")
                 end
 
                 yield mouse_state
@@ -66,26 +82,6 @@ module Fusuma
             return BASE_TIMEOUT if timeout.nil?
 
             [timeout * MULTIPLIER, MAX_TIMEOUT].min
-          end
-
-          # Parse the HID report to determine its type.
-          # @param report_bytes [String] the HID report as byte data
-          # @return [Symbol, nil] symbol indicating type of report or nil on error
-          def parse_hid_report(report_bytes)
-            return :end if report_bytes.nil?
-
-            # buttons, x, y, wheel, ac_pan = report_bytes.unpack("Ccccc") # Retrieve 5-byte report
-            # - `C`: 1 byte unsigned integer (button state) (0..255)
-            # - `c`: 1 byte signed integer (X-axis) (-127..127)
-            # - `c`: 1 byte signed integer (Y-axis) (-127..127)
-            # - `c`: 1 byte signed integer (Wheel) (-127..127)
-            # - `c`: 1 byte signed integer (AC pan) (-127..127)
-            # button_states = buttons.to_s(2).rjust(8, "0").chars.map(&:to_i)
-
-            # puts "Raw bytes: #{report_bytes.inspect}" # Display raw byte sequence
-            # puts "# Button: #{button_states.join(" ")} | X: #{x.to_s.rjust(4)} | Y: #{y.to_s.rjust(4)} | Wheel: #{wheel.to_s.rjust(4)} | AC Pan: #{ac_pan.to_s.rjust(4)}"
-
-            :begin
           end
         end
       end

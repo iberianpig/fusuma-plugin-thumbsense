@@ -13,13 +13,17 @@ module Fusuma
       class PointingStickInput < Input
         def config_param_types
           {
-            device_name_pattern: String
+            device_name_pattern: String,
+            touch_start_reports: Integer,
+            touch_start_window_ms: Integer
           }
         end
 
         def initialize
           super
           @device_name_pattern = config_params(:device_name_pattern)
+          @touch_start_reports = positive_config_param(:touch_start_reports, Hidraw::HhkbTouchStart::DEFAULT_REPORTS)
+          @touch_start_window_ms = positive_config_param(:touch_start_window_ms, Hidraw::HhkbTouchStart::DEFAULT_WINDOW_MS)
         end
 
         def io
@@ -43,7 +47,11 @@ module Fusuma
 
           mouse_state = nil
 
-          hidraw_parser.new(hidraw_device).parse do |new_state|
+          hidraw_parser.new(
+            hidraw_device,
+            touch_start_reports: @touch_start_reports,
+            touch_start_window_ms: @touch_start_window_ms
+          ).parse do |new_state|
             # Write state to pipe only when it changes
             next if mouse_state == new_state
 
@@ -67,6 +75,14 @@ module Fusuma
         end
 
         private
+
+        def positive_config_param(key, default)
+          value = config_params(key) || default
+          return value if value.positive?
+
+          MultiLogger.error "`#{config_index.keys.join(".")}.#{key}` must be positive."
+          exit 1
+        end
 
         # Retry and wait until hidraw is found
         def find_hidraw_device(device_name_pattern, wait:)
